@@ -1,8 +1,8 @@
 # JobGenius AI
 
 A resume feedback and job-matching prototype. It runs locally by default and
-uses a small built-in ruleset. Public hosting is not configured until the
-operator supplies the required database, secret, and privacy details.
+uses a small built-in ruleset. A limited public web preview is deployed on
+Render and uses Neon for account storage; it is not production-ready.
 
 ## Run locally on Windows
 
@@ -43,9 +43,14 @@ the Android emulator during debug; uploads are limited to 10 MB.
 
 The backend can analyze PDF and DOCX files locally at
 `POST /api/v1/resumes/analyze`, or compare one with a job description at
-`POST /api/v1/resumes/match`. Both endpoints accept multipart form data and
-process files in memory; files are not stored. Uploads are limited to 10 MB,
-PDFs to 100 pages, and analysis is rule-based with no model or external AI API.
+`POST /api/v1/resumes/match`. The authenticated
+`POST /api/v1/resumes/draft` endpoint returns extracted resume text for editing
+along with recognized skill-match guidance. All three endpoints accept
+multipart form data and process files in memory; files are not stored. Uploads
+are limited to 10 MB, PDFs to 100 pages, and analysis is rule-based with no
+model or external AI API. The browser draft editor can print or save its
+contents as PDF using the browser's print dialog. It does not rewrite the
+resume or add missing skills.
 The estimated compatibility indicator is not an employer's proprietary ATS
 score. Matching currently compares a built-in list of recognized IT skills and
 does not make hiring recommendations.
@@ -70,28 +75,19 @@ global audience. No mailing address or separate support page was supplied.
 The notice remains a draft and needs operator/legal review for the regions
 served before accepting public users.
 
-## Public hosting preparation
+## Public web preview
 
-`render.yaml` is a deployment template only; nothing is deployed by this
-repository. The intended no-subscription preview uses Render's free web-service
-tier and Neon's free PostgreSQL tier. These are third-party hosted services,
-not local processing. Check their current terms and usage limits before
-creating accounts; do not add a payment method, upgrade, or enable paid
-resources without explicit approval.
+The source is in a private GitHub repository and the public preview is hosted
+on Render with Neon PostgreSQL for account storage. These are third-party
+hosted services, not local processing. Review current terms and usage limits;
+do not add a payment method, upgrade, or enable paid resources without explicit
+approval. Keep `DATABASE_URL` and `JOBGENIUS_SESSION_SECRET` only in provider
+environment settings and never commit or share them.
 
-1. Create a **private** GitHub repository for this project and push the source.
-   The website can be public while the source repository stays private.
-2. Create a Neon project on its free tier and copy the PostgreSQL connection
-   string. Keep the string private; do not commit it or send it in chat.
-3. In Render, create a Blueprint from the private repository and select the
-   free web-service plan. Do not select or attach a paid service.
-4. Before deploying, set `DATABASE_URL` to the Neon connection string,
-   `JOBGENIUS_SESSION_SECRET` to a new random value of at least 32 characters,
-   and confirm `APP_ENV=production`. Store secrets only in the provider's
-   environment settings.
-5. Deploy the blueprint. Render provides an HTTPS `*.onrender.com` address.
-   Free web services can sleep when idle, have ephemeral local filesystems,
-   and are not intended for production-grade workloads.
+The Render free web service can sleep when idle and uses an ephemeral local
+filesystem; it is not intended for production-grade workloads. The Neon
+database connection is configured to resolve IPv4 addresses for Render
+connectivity while retaining the hostname for TLS verification and routing.
 
 The Render free web service uses Neon for account storage because free Render
 filesystems cannot persist SQLite data across restarts. The app creates its
@@ -103,18 +99,18 @@ no email verification or password-reset flow; account abuse controls are
 basic and process-local. Public access should initially be treated as a small,
 low-risk preview, not a production service.
 
-Before public release, complete the privacy notice and operator contact,
-configure and verify database backups/deletion, review abuse controls and
-logging, manually validate the production app, and verify that production uses
-HTTPS. The GitHub Actions workflow is manual-only; its backend test step is
+Before inviting a larger audience, complete privacy/legal review for the
+regions served, verify database backups and deletion, and strengthen abuse
+controls. The GitHub Actions workflow is manual-only; its backend test step is
 skipped unless explicitly selected. No account credentials or secrets belong
 in source control.
 
 ## Important status
 
-The resume analysis and job matching use a limited local heuristic; there is no
-Gemini or other LLM integration, saved profile, or generated resume/PDF yet.
-Authentication and account storage are implemented for the prototype, but the
-web app is not publicly deployed. The optional R2 endpoints are not used by the
-current resume workflow. No cloud resources, database accounts, or hosting
-accounts are configured.
+Resume analysis and matching use limited heuristics; there is no Gemini or
+other LLM integration. The editable draft is extracted source text with
+matching guidance, not an AI rewrite. PDF export uses the browser's print/save
+dialog. Authentication and account storage are implemented for the preview,
+but there is no email verification or password reset. The optional R2
+endpoints are not used by the current resume workflow, and no Android APK has
+been built.

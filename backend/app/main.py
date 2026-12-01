@@ -28,7 +28,11 @@ from app.db import (
     get_user_by_email,
     register_user,
 )
-from app.resume_analysis import analyze_resume, match_resume_to_job
+from app.resume_analysis import (
+    analyze_resume,
+    match_resume_to_job,
+    prepare_resume_draft,
+)
 from app.resume_parser import ResumeParseError, extract_resume_text
 from app.storage import create_upload_url, create_download_url
 
@@ -285,6 +289,20 @@ async def match_uploaded_resume(
         raise HTTPException(status_code=400, detail="Confirm the privacy notice.")
     resume_text = await _read_resume(file)
     return match_resume_to_job(resume_text, job_description)
+
+
+@app.post("/api/v1/resumes/draft")
+async def create_resume_draft(
+    job_description: str = Form(min_length=30, max_length=20_000),
+    file: UploadFile = File(...),
+    privacy_acknowledged: bool = Form(...),
+    _: User = Depends(get_current_user),
+    __: None = Depends(require_same_origin),
+):
+    if not privacy_acknowledged:
+        raise HTTPException(status_code=400, detail="Confirm the privacy notice.")
+    resume_text = await _read_resume(file)
+    return prepare_resume_draft(resume_text, job_description)
 
 
 @app.post("/api/v1/storage/upload-url")

@@ -179,11 +179,51 @@
       .result-section h3 { margin: 0 0 8px; font-size: 14px; }
       .result-section p { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
 
+      .draft-card { margin-top: 20px; padding: 24px; }
+
+      .draft-editor {
+        min-height: 520px;
+        padding: 20px;
+        border: 1px solid #d5dce8;
+        border-radius: 11px;
+        background: #fff;
+        color: #172033;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 14px;
+        line-height: 1.65;
+        white-space: pre-wrap;
+      }
+
+      .draft-editor:focus { outline: 3px solid rgb(72 89 214 / 23%); }
+
       .disclaimer { color: var(--ink-muted); font-size: 11px; line-height: 1.5; }
 
       .error { color: #a22d36 !important; }
 
       .footer { margin-top: 20px; color: var(--ink-muted); font-size: 12px; line-height: 1.6; }
+
+      @media print {
+        body * { visibility: hidden; }
+        #draft-card, #draft-card * { visibility: visible; }
+        #draft-card {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          box-shadow: none;
+        }
+        #draft-card .draft-toolbar, #draft-card .draft-guidance { display: none !important; }
+        #resume-draft {
+          min-height: 0;
+          padding: 0;
+          border: 0;
+          border-radius: 0;
+          outline: 0;
+          font-size: 11pt;
+        }
+      }
 
       .auth-card { max-width: 520px; margin: 0 auto 30px; padding: 24px; }
 
@@ -277,7 +317,7 @@
       <div class="layout">
         <section class="card form-card" aria-labelledby="form-title">
           <h2 id="form-title">Your resume</h2>
-          <p class="subheading">Choose a PDF or DOCX file, then analyze it or match it to a role.</p>
+          <p class="subheading">Choose a PDF or DOCX file to analyze, match to a role, or prepare as an editable draft for review and PDF export.</p>
 
           <label class="field-label" for="resume">Resume file</label>
           <div class="file-picker">
@@ -290,6 +330,7 @@
           <div class="actions">
             <button id="analyze" class="primary" type="button">Analyze resume</button>
             <button id="match" class="secondary" type="button">Match to job</button>
+            <button id="prepare-draft" class="secondary" type="button">Prepare editable draft</button>
           </div>
 
           <label class="check-row privacy-note">
@@ -305,6 +346,26 @@
           <div id="result-content" class="result-content"></div>
         </section>
       </div>
+
+      <section id="draft-card" class="card draft-card" aria-labelledby="draft-title" hidden>
+        <div class="draft-toolbar">
+          <h2 id="draft-title">Editable resume draft</h2>
+          <p class="subheading">Review and edit the extracted text. Use your browser’s print dialog and choose “Save as PDF” to export.</p>
+        </div>
+        <p id="draft-guidance" class="privacy-note draft-guidance"></p>
+        <div
+          id="resume-draft"
+          class="draft-editor"
+          contenteditable="true"
+          role="textbox"
+          aria-label="Editable resume draft"
+          aria-multiline="true"
+          spellcheck="true"
+        ></div>
+        <div class="actions draft-toolbar">
+          <button id="export-draft" class="primary" type="button">Print / Save as PDF</button>
+        </div>
+      </section>
       </div>
 
       <p class="footer">
@@ -318,8 +379,12 @@
       const jobDescriptionInput = document.getElementById("job-description");
       const analyzeButton = document.getElementById("analyze");
       const matchButton = document.getElementById("match");
+      const prepareDraftButton = document.getElementById("prepare-draft");
       const resultState = document.getElementById("result-state");
       const resultContent = document.getElementById("result-content");
+      const draftCard = document.getElementById("draft-card");
+      const resumeDraft = document.getElementById("resume-draft");
+      const draftGuidance = document.getElementById("draft-guidance");
       const authCard = document.getElementById("auth-card");
       const workspace = document.getElementById("workspace");
       const authMessage = document.getElementById("auth-message");
@@ -444,6 +509,7 @@
       function setBusy(busy, message) {
         analyzeButton.disabled = busy;
         matchButton.disabled = busy;
+        prepareDraftButton.disabled = busy;
         resultContent.classList.remove("visible");
         resultState.classList.remove("error");
         resultState.textContent = message;
@@ -521,17 +587,22 @@
           return;
         }
         const jobDescription = jobDescriptionInput.value.trim();
-        if (mode === "match" && jobDescription.length < 30) {
-          setBusy(false, "Enter a job description with at least 30 characters to compare.");
+        if (mode !== "analyze" && jobDescription.length < 30) {
+          setBusy(false, "Enter a job description with at least 30 characters for matching or drafting.");
           resultState.classList.add("error");
           return;
         }
 
-        setBusy(true, mode === "analyze" ? "Analyzing resume..." : "Comparing resume with job description...");
+        const progressMessage = mode === "analyze"
+          ? "Analyzing resume..."
+          : mode === "match"
+            ? "Comparing resume with job description..."
+            : "Preparing an editable draft...";
+        setBusy(true, progressMessage);
         const formData = new FormData();
         formData.append("file", file);
         formData.append("privacy_acknowledged", "true");
-        if (mode === "match") formData.append("job_description", jobDescription);
+        if (mode !== "analyze") formData.append("job_description", jobDescription);
 
         try {
           const response = await fetch(`/api/v1/resumes/${mode}`, {
@@ -546,19 +617,32 @@
           if (!response.ok) {
             throw new Error(data.detail || `Request failed (${response.status}).`);
           }
-          renderResults(data, mode);
+          if (mode === "draft") {
+            resumeDraft.textContent = data.draft_text;
+            draftGuidance.textContent = `${data.notice} Skills already found in your resume that also appear in the job description: ${data.matched_skills.join(", ") || "none detected"}. Skills not found in your resume are not inserted.`;
+            draftCard.hidden = false;
+            draftCard.scrollIntoView({ behavior: "smooth", block: "start" });
+            resultState.hidden = false;
+            resultState.textContent = "Draft ready. Review and edit every detail before exporting.";
+            resultContent.classList.remove("visible");
+          } else {
+            renderResults(data, mode);
+          }
         } catch (error) {
           resultState.hidden = false;
           resultState.classList.add("error");
-          resultState.textContent = `Could not complete the request: ${error.message}`;
+          resultState.textContent = `Could not complete the request: ${error instanceof Error ? error.message : "Please try again."}`;
         } finally {
           analyzeButton.disabled = false;
           matchButton.disabled = false;
+          prepareDraftButton.disabled = false;
         }
       }
 
       analyzeButton.addEventListener("click", () => submit("analyze"));
       matchButton.addEventListener("click", () => submit("match"));
+      prepareDraftButton.addEventListener("click", () => submit("draft"));
+      document.getElementById("export-draft").addEventListener("click", () => window.print());
       refreshSession();
     </script>
   </body>

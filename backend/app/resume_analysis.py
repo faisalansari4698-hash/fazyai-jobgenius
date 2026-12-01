@@ -164,6 +164,22 @@ def match_resume_to_job(resume_text: str, job_description: str) -> dict[str, obj
     }
 
 
+def prepare_resume_draft(resume_text: str, job_description: str) -> dict[str, object]:
+    match = match_resume_to_job(resume_text, job_description)
+    return {
+        "draft_text": "\n".join(
+            line.rstrip() for line in resume_text.splitlines()
+        ).strip(),
+        "matched_skills": match["matched_skills"],
+        "missing_skills": match["missing_skills"],
+        "notice": (
+            "This editable draft contains extracted resume text; it is not an "
+            "AI rewrite. Review and tailor it yourself. Missing skills are not "
+            "added to your resume, and you should only include claims that are true."
+        ),
+    }
+
+
 def extract_profile(text: str) -> ResumeProfile:
     email_match = _EMAIL_PATTERN.search(text)
     years = _YEARS_PATTERN.search(text)
