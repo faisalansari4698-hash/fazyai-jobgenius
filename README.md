@@ -95,7 +95,9 @@ resources without explicit approval.
 
 The Render free web service uses Neon for account storage because free Render
 filesystems cannot persist SQLite data across restarts. The app creates its
-small account table on startup. Confirm database backups, retention, privacy
+small account table on startup. For PostgreSQL, the app resolves IPv4
+addresses for each new connection while retaining the database hostname for
+TLS verification and routing. Confirm database backups, retention, privacy
 notice and operator contact details before inviting users. This prototype has
 no email verification or password-reset flow; account abuse controls are
 basic and process-local. Public access should initially be treated as a small,

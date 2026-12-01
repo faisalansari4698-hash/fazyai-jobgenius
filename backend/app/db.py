@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
+import socket
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import DateTime, String, create_engine, select
+import psycopg
+from sqlalchemy import DateTime, String, create_engine, make_url, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -47,6 +49,39 @@ def create_database_engine():
     options: dict[str, object] = {"pool_pre_ping": True}
     if url.startswith("sqlite:"):
         options["connect_args"] = {"check_same_thread": False}
+    else:
+        database_url = make_url(url)
+        hostname = database_url.host
+        if hostname is None:
+            raise RuntimeError("DATABASE_URL must include a database hostname.")
+
+        conninfo = database_url.set(drivername="postgresql").render_as_string(
+            hide_password=False
+        )
+
+        def connect_over_ipv4():
+            addresses = socket.getaddrinfo(
+                hostname,
+                database_url.port or 5432,
+                family=socket.AF_INET,
+                type=socket.SOCK_STREAM,
+            )
+            last_error = None
+            for address in addresses:
+                try:
+                    return psycopg.connect(
+                        conninfo,
+                        hostaddr=address[4][0],
+                    )
+                except psycopg.OperationalError as error:
+                    last_error = error
+            if last_error is not None:
+                raise last_error
+            raise OSError(
+                f"Database hostname {hostname!r} has no IPv4 addresses."
+            )
+
+        options["creator"] = connect_over_ipv4
     return create_engine(url, **options)
 
 
