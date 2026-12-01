@@ -51,7 +51,10 @@ are limited to 10 MB, PDFs to 100 pages, and analysis is rule-based with no
 model or external AI API. The browser draft editor can print or save its
 contents as PDF using the browser's print dialog. DOCX paragraph and list
 boundaries are retained and displayed with resume-style headings, spacing, and
-bullets. It does not rewrite the resume or add missing skills.
+bullets. It also provides deterministic improvement prompts and copyable
+templates, explicitly labeled as rule-based rather than AI-generated. Prompts
+use placeholders and verified detected skills; they do not rewrite the resume
+or add missing skills automatically.
 The estimated compatibility indicator is not an employer's proprietary ATS
 score. Matching currently compares a built-in list of recognized IT skills and
 does not make hiring recommendations.
