@@ -18,6 +18,13 @@ _DOCX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
 _DOCX_TEXT_TAG = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+_DOCX_PARAGRAPH_TAG = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+_DOCX_NUM_PROPERTIES_TAG = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr"
+_DOCX_TAB_TAG = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tab"
+_DOCX_BREAK_TAGS = {
+    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}br",
+    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cr",
+}
 _MAX_PDF_PAGES = 100
 _MAX_DOCX_XML_BYTES = 2_000_000
 
@@ -68,9 +75,23 @@ def _extract_docx_text(content: bytes) -> str:
     except (BadZipFile, ElementTree.ParseError, OSError) as exc:
         raise ResumeParseError("The uploaded DOCX document could not be read.") from exc
 
-    text = " ".join(
-        element.text for element in root.iter(_DOCX_TEXT_TAG) if element.text
-    ).strip()
+    paragraphs: list[str] = []
+    for paragraph in root.iter(_DOCX_PARAGRAPH_TAG):
+        parts: list[str] = []
+        for element in paragraph.iter():
+            if element.tag == _DOCX_TEXT_TAG and element.text:
+                parts.append(element.text)
+            elif element.tag == _DOCX_TAB_TAG:
+                parts.append("\t")
+            elif element.tag in _DOCX_BREAK_TAGS:
+                parts.append("\n")
+        paragraph_text = "".join(parts).strip()
+        if paragraph_text:
+            if paragraph.find(f".//{_DOCX_NUM_PROPERTIES_TAG}") is not None:
+                paragraph_text = f"• {paragraph_text}"
+            paragraphs.append(paragraph_text)
+
+    text = "\n".join(paragraphs)
     if not text:
         raise ResumeParseError("No readable text was found in the DOCX document.")
     return text

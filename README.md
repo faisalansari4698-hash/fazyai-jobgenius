@@ -49,8 +49,9 @@ along with recognized skill-match guidance. All three endpoints accept
 multipart form data and process files in memory; files are not stored. Uploads
 are limited to 10 MB, PDFs to 100 pages, and analysis is rule-based with no
 model or external AI API. The browser draft editor can print or save its
-contents as PDF using the browser's print dialog. It does not rewrite the
-resume or add missing skills.
+contents as PDF using the browser's print dialog. DOCX paragraph and list
+boundaries are retained and displayed with resume-style headings, spacing, and
+bullets. It does not rewrite the resume or add missing skills.
 The estimated compatibility indicator is not an employer's proprietary ATS
 score. Matching currently compares a built-in list of recognized IT skills and
 does not make hiring recommendations.
