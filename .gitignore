@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+backend/.venv/
+backend/.local/
+backend/*.db
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.DS_Store
+.idea/
+*.iml
+.gradle/
+android/local.properties
+android/**/build/

@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="Private, local resume feedback and job matching."
+    >
+    <title>JobGenius AI | Resume workspace</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f5f7fb;
+        color: #172033;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        --ink-muted: #63708a;
+        --brand: #4859d6;
+        --brand-dark: #3544b3;
+        --line: #e4e9f2;
+        --card: #fff;
+      }
+
+      * { box-sizing: border-box; }
+
+      body { margin: 0; min-width: 320px; }
+
+      button, input, textarea { font: inherit; }
+
+      .shell { max-width: 1040px; margin: 0 auto; padding: 32px 22px 64px; }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 48px;
+      }
+
+      .brand { display: flex; align-items: center; gap: 11px; font-weight: 750; }
+
+      .brand-mark {
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        border-radius: 12px;
+        background: #e8ebff;
+        color: var(--brand);
+        font-weight: 800;
+      }
+
+      .local-badge {
+        padding: 8px 12px;
+        border: 1px solid #cfe7d7;
+        border-radius: 999px;
+        background: #f0faf3;
+        color: #286341;
+        font-size: 13px;
+      }
+
+      .hero { max-width: 720px; margin-bottom: 30px; }
+
+      .eyebrow {
+        margin: 0 0 10px;
+        color: var(--brand);
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+      }
+
+      h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); letter-spacing: -.04em; }
+
+      .intro { margin: 14px 0 0; color: var(--ink-muted); line-height: 1.65; }
+
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, .75fr); gap: 20px; }
+
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        box-shadow: 0 8px 28px rgb(24 38 76 / 5%);
+      }
+
+      .form-card, .result-card { padding: 24px; }
+
+      h2 { margin: 0; font-size: 19px; }
+
+      .subheading { margin: 7px 0 22px; color: var(--ink-muted); font-size: 14px; line-height: 1.55; }
+
+      .field-label { display: block; margin: 19px 0 8px; font-size: 14px; font-weight: 650; }
+
+      .file-picker {
+        display: flex;
+        min-height: 98px;
+        align-items: center;
+        padding: 16px;
+        border: 1px dashed #b6c0d3;
+        border-radius: 12px;
+        background: #fafbfe;
+      }
+
+      input[type="file"] { width: 100%; color: var(--ink-muted); font-size: 13px; }
+
+      textarea {
+        display: block;
+        width: 100%;
+        min-height: 148px;
+        resize: vertical;
+        padding: 13px 14px;
+        border: 1px solid #d5dce8;
+        border-radius: 11px;
+        outline: none;
+        line-height: 1.5;
+      }
+
+      textarea:focus, input:focus-visible, button:focus-visible {
+        outline: 3px solid rgb(72 89 214 / 23%);
+        outline-offset: 2px;
+      }
+
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+
+      button {
+        min-height: 44px;
+        padding: 0 17px;
+        border: 0;
+        border-radius: 10px;
+        cursor: pointer;
+        font-weight: 650;
+      }
+
+      button.primary { background: var(--brand); color: #fff; }
+      button.primary:hover:not(:disabled) { background: var(--brand-dark); }
+      button.secondary { border: 1px solid var(--line); background: #fff; color: #28334a; }
+      button:disabled { cursor: not-allowed; opacity: .58; }
+
+      .privacy-note {
+        margin: 18px 0 0;
+        padding: 12px;
+        border-radius: 10px;
+        background: #f5f7fc;
+        color: var(--ink-muted);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+
+      .result-card { min-height: 340px; }
+
+      .result-state {
+        display: grid;
+        min-height: 220px;
+        place-items: center;
+        color: var(--ink-muted);
+        text-align: center;
+        line-height: 1.6;
+      }
+
+      .result-content { display: none; }
+      .result-content.visible { display: block; }
+
+      .score {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
+        margin: 19px 0;
+        padding: 12px 15px;
+        border-radius: 12px;
+        background: #eef0ff;
+        color: var(--brand-dark);
+      }
+
+      .score strong { font-size: 28px; }
+
+      .result-section { margin-top: 18px; }
+      .result-section h3 { margin: 0 0 8px; font-size: 14px; }
+      .result-section p { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
+
+      .disclaimer { color: var(--ink-muted); font-size: 11px; line-height: 1.5; }
+
+      .error { color: #a22d36 !important; }
+
+      .footer { margin-top: 20px; color: var(--ink-muted); font-size: 12px; line-height: 1.6; }
+
+      .auth-card { max-width: 520px; margin: 0 auto 30px; padding: 24px; }
+
+      .auth-card[hidden], #workspace[hidden] { display: none; }
+      [hidden] { display: none !important; }
+
+      .auth-tabs { display: flex; gap: 8px; margin: 18px 0; }
+
+      .auth-tabs button[aria-pressed="true"] { background: #e8ebff; color: var(--brand-dark); }
+
+      .text-input {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: 1px solid #d5dce8;
+        border-radius: 10px;
+      }
+
+      .check-row { display: flex; align-items: flex-start; gap: 9px; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+
+      .check-row input { margin-top: 3px; }
+
+      .auth-message { min-height: 20px; color: var(--ink-muted); font-size: 13px; }
+
+      .account-actions { display: flex; align-items: center; gap: 8px; }
+
+      .account-email { color: var(--ink-muted); font-size: 13px; }
+
+      @media (max-width: 740px) {
+        .shell { padding: 22px 16px 42px; }
+        .topbar { margin-bottom: 34px; }
+        .layout { grid-template-columns: 1fr; }
+        .result-card { min-height: 250px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">J</span>
+          <span>JobGenius AI</span>
+        </div>
+        <div id="account-actions" class="account-actions" hidden>
+          <span id="account-email" class="account-email"></span>
+          <button id="logout" class="secondary" type="button">Sign out</button>
+          <button id="delete-account" class="secondary" type="button">Delete account</button>
+        </div>
+      </header>
+
+      <section id="auth-card" class="card auth-card" aria-labelledby="auth-title">
+        <h2 id="auth-title">Welcome to JobGenius AI</h2>
+        <p class="subheading">Create an account or sign in to use the private resume workspace.</p>
+        <div class="auth-tabs" role="group" aria-label="Account action">
+          <button id="login-tab" class="secondary" type="button" aria-pressed="true">Sign in</button>
+          <button id="register-tab" class="secondary" type="button" aria-pressed="false">Create account</button>
+        </div>
+        <label class="field-label" for="email">Email</label>
+        <input id="email" class="text-input" type="email" maxlength="254" autocomplete="email" required>
+        <label class="field-label" for="password">Password</label>
+        <input id="password" class="text-input" type="password" maxlength="128" autocomplete="current-password" required>
+        <label id="registration-consent" class="check-row" hidden>
+          <input id="privacy-acknowledged" type="checkbox">
+          <span>I have read the <a href="/privacy.html" target="_blank" rel="noopener">data handling notice</a> and consent to creating an account. My email and a password hash will be stored in the app database.</span>
+        </label>
+        <div class="actions">
+          <button id="auth-submit" class="primary" type="button">Sign in</button>
+        </div>
+        <p id="auth-message" class="auth-message" role="status"></p>
+        <p class="privacy-note">
+          Accounts are not email-verified and password reset is not available in
+          this demo. Use a unique password. The app does not intentionally save
+          uploaded resumes, but your file is sent to the server and hosting
+          provider that operate this website for in-memory processing. Do not
+          upload documents unless you trust the operator. Read the
+          <a href="/privacy.html" target="_blank" rel="noopener">data handling notice</a>.
+        </p>
+      </section>
+
+      <div id="workspace" hidden>
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">Resume workspace</p>
+        <h1>Make your next move count.</h1>
+        <p class="intro">
+          Review your resume and compare it with a role using transparent,
+          rule-based checks—not an employer's ATS.
+        </p>
+      </section>
+
+      <div class="layout">
+        <section class="card form-card" aria-labelledby="form-title">
+          <h2 id="form-title">Your resume</h2>
+          <p class="subheading">Choose a PDF or DOCX file, then analyze it or match it to a role.</p>
+
+          <label class="field-label" for="resume">Resume file</label>
+          <div class="file-picker">
+            <input id="resume" name="file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          </div>
+
+          <label class="field-label" for="job-description">Job description <span>(optional)</span></label>
+          <textarea id="job-description" maxlength="20000" placeholder="Paste at least 30 characters to compare skills and experience..."></textarea>
+
+          <div class="actions">
+            <button id="analyze" class="primary" type="button">Analyze resume</button>
+            <button id="match" class="secondary" type="button">Match to job</button>
+          </div>
+
+          <label class="check-row privacy-note">
+            <input id="privacy-consent" type="checkbox">
+            <span>I consent to sending this resume to the JobGenius server and its hosting provider for in-memory processing. The app does not intentionally store the file. <a href="/privacy.html" target="_blank" rel="noopener">Read the notice</a>. Limit: 10 MB.</span>
+          </label>
+        </section>
+
+        <section class="card result-card" aria-live="polite" aria-labelledby="result-title">
+          <h2 id="result-title">Your results</h2>
+          <p class="subheading">Feedback appears here after analysis.</p>
+          <div id="result-state" class="result-state">Choose a resume to get started.</div>
+          <div id="result-content" class="result-content"></div>
+        </section>
+      </div>
+      </div>
+
+      <p class="footer">
+        Prototype only. Results are estimates based on a limited built-in skill
+        list, not professional hiring advice, a hiring decision, or the score
+        from any employer's proprietary ATS.
+      </p>
+    </main>
+    <script>
+      const resumeInput = document.getElementById("resume");
+      const jobDescriptionInput = document.getElementById("job-description");
+      const analyzeButton = document.getElementById("analyze");
+      const matchButton = document.getElementById("match");
+      const resultState = document.getElementById("result-state");
+      const resultContent = document.getElementById("result-content");
+      const authCard = document.getElementById("auth-card");
+      const workspace = document.getElementById("workspace");
+      const authMessage = document.getElementById("auth-message");
+      const emailInput = document.getElementById("email");
+      const passwordInput = document.getElementById("password");
+      const privacyConsent = document.getElementById("privacy-consent");
+      const privacyAcknowledged = document.getElementById("privacy-acknowledged");
+      const authSubmit = document.getElementById("auth-submit");
+      const registrationConsent = document.getElementById("registration-consent");
+      const loginTab = document.getElementById("login-tab");
+      const registerTab = document.getElementById("register-tab");
+      const accountActions = document.getElementById("account-actions");
+      const accountEmail = document.getElementById("account-email");
+      let authMode = "login";
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        const registering = mode === "register";
+        authSubmit.textContent = registering ? "Create account" : "Sign in";
+        passwordInput.autocomplete = registering ? "new-password" : "current-password";
+        registrationConsent.hidden = !registering;
+        loginTab.setAttribute("aria-pressed", String(!registering));
+        registerTab.setAttribute("aria-pressed", String(registering));
+        authMessage.textContent = "";
+      }
+
+      function showWorkspace(email) {
+        authCard.hidden = true;
+        workspace.hidden = false;
+        accountActions.hidden = false;
+        accountEmail.textContent = email;
+      }
+
+      async function refreshSession() {
+        try {
+          const response = await fetch("/api/v1/auth/me");
+          if (!response.ok) return;
+          const account = await response.json();
+          showWorkspace(account.email);
+        } catch {
+          authMessage.textContent = "Could not reach the JobGenius server.";
+        }
+      }
+
+      async function submitAuth() {
+        const email = emailInput.value.trim();
+        const password = passwordInput.value;
+        if (!email || !password) {
+          authMessage.textContent = "Enter your email and password.";
+          return;
+        }
+        if (authMode === "register" && !privacyAcknowledged.checked) {
+          authMessage.textContent = "Acknowledge the data handling notice to create an account.";
+          return;
+        }
+        authSubmit.disabled = true;
+        authMessage.textContent = authMode === "register" ? "Creating account..." : "Signing in...";
+        try {
+          const response = await fetch(`/api/v1/auth/${authMode === "register" ? "register" : "login"}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email,
+              password,
+              privacy_acknowledged: authMode === "register" && privacyAcknowledged.checked,
+            }),
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Account request failed.");
+          passwordInput.value = "";
+          showWorkspace(data.email);
+        } catch (error) {
+          authMessage.textContent = error.message;
+        } finally {
+          authSubmit.disabled = false;
+        }
+      }
+
+      loginTab.addEventListener("click", () => setAuthMode("login"));
+      registerTab.addEventListener("click", () => setAuthMode("register"));
+      authSubmit.addEventListener("click", submitAuth);
+      passwordInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") submitAuth();
+      });
+      document.getElementById("logout").addEventListener("click", async () => {
+        await fetch("/api/v1/auth/logout", { method: "POST" });
+        window.location.reload();
+      });
+      document.getElementById("delete-account").addEventListener("click", async () => {
+        if (!window.confirm("Permanently delete your account? This cannot be undone.")) return;
+        const response = await fetch("/api/v1/auth/account", { method: "DELETE" });
+        if (!response.ok) {
+          authMessage.textContent = "Could not delete the account. Please try again.";
+          return;
+        }
+        window.location.reload();
+      });
+
+      function setBusy(busy, message) {
+        analyzeButton.disabled = busy;
+        matchButton.disabled = busy;
+        resultContent.classList.remove("visible");
+        resultState.classList.remove("error");
+        resultState.textContent = message;
+        resultState.hidden = false;
+      }
+
+      function addSection(parent, heading, value) {
+        const section = document.createElement("section");
+        section.className = "result-section";
+        const title = document.createElement("h3");
+        title.textContent = heading;
+        const body = document.createElement("p");
+        body.textContent = Array.isArray(value) ? (value.join(", ") || "None identified.") : String(value);
+        section.append(title, body);
+        parent.append(section);
+      }
+
+      function renderResults(data, mode) {
+        resultContent.replaceChildren();
+        if (mode === "analyze") {
+          const score = data.estimated_ats_compatibility?.score;
+          if (typeof score === "number") {
+            const badge = document.createElement("div");
+            badge.className = "score";
+            const number = document.createElement("strong");
+            number.textContent = `${score}`;
+            const suffix = document.createElement("span");
+            suffix.textContent = "/ 100 estimate";
+            badge.append(number, suffix);
+            resultContent.append(badge);
+          }
+          addSection(resultContent, "Detected skills", data.profile?.skills || []);
+          addSection(resultContent, "Resume sections", data.profile?.sections || []);
+          addSection(resultContent, "Suggestions", data.suggestions || []);
+          addSection(resultContent, "Important note", data.estimated_ats_compatibility?.disclaimer || "Rule-based prototype result.");
+        } else {
+          const score = data.estimated_skill_match?.score;
+          if (typeof score === "number") {
+            const badge = document.createElement("div");
+            badge.className = "score";
+            const number = document.createElement("strong");
+            number.textContent = `${score}`;
+            const suffix = document.createElement("span");
+            suffix.textContent = "% recognized skill match";
+            badge.append(number, suffix);
+            resultContent.append(badge);
+          } else {
+            addSection(resultContent, "Skill match", "No score available: no recognized skills were found in the job description.");
+          }
+          addSection(resultContent, "Skills found in both", data.matched_skills || []);
+          addSection(resultContent, "Skills not found in resume", data.missing_skills || []);
+          addSection(resultContent, "Experience gap", data.experience_gap_years == null ? "Not enough information to estimate." : `${data.experience_gap_years} years`);
+          addSection(resultContent, "Limitations", data.limitations || []);
+          addSection(resultContent, "Important note", data.estimated_skill_match?.disclaimer || "Rule-based prototype result.");
+        }
+        resultState.hidden = true;
+        resultContent.classList.add("visible");
+      }
+
+      async function submit(mode) {
+        if (!privacyConsent.checked) {
+          setBusy(false, "Confirm consent to send this resume to the server for processing.");
+          resultState.classList.add("error");
+          return;
+        }
+        const file = resumeInput.files?.[0];
+        if (!file) {
+          setBusy(false, "Choose a PDF or DOCX resume first.");
+          resultState.classList.add("error");
+          return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          setBusy(false, "Resume files must be 10 MB or smaller.");
+          resultState.classList.add("error");
+          return;
+        }
+        const jobDescription = jobDescriptionInput.value.trim();
+        if (mode === "match" && jobDescription.length < 30) {
+          setBusy(false, "Enter a job description with at least 30 characters to compare.");
+          resultState.classList.add("error");
+          return;
+        }
+
+        setBusy(true, mode === "analyze" ? "Analyzing resume..." : "Comparing resume with job description...");
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("privacy_acknowledged", "true");
+        if (mode === "match") formData.append("job_description", jobDescription);
+
+        try {
+          const response = await fetch(`/api/v1/resumes/${mode}`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await response.json();
+          if (response.status === 401) {
+            window.location.reload();
+            return;
+          }
+          if (!response.ok) {
+            throw new Error(data.detail || `Request failed (${response.status}).`);
+          }
+          renderResults(data, mode);
+        } catch (error) {
+          resultState.hidden = false;
+          resultState.classList.add("error");
+          resultState.textContent = `Could not complete the request: ${error.message}`;
+        } finally {
+          analyzeButton.disabled = false;
+          matchButton.disabled = false;
+        }
+      }
+
+      analyzeButton.addEventListener("click", () => submit("analyze"));
+      matchButton.addEventListener("click", () => submit("match"));
+      refreshSession();
+    </script>
+  </body>
+</html>
