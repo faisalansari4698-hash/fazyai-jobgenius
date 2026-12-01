@@ -103,11 +103,19 @@ no email verification or password-reset flow; account abuse controls are
 basic and process-local. Public access should initially be treated as a small,
 low-risk preview, not a production service.
 
-Before inviting a larger audience, complete privacy/legal review for the
-regions served, verify database backups and deletion, and strengthen abuse
-controls. The GitHub Actions workflow is manual-only; its backend test step is
-skipped unless explicitly selected. No account credentials or secrets belong
-in source control.
+Before inviting a larger audience:
+
+- Review the privacy notice and applicable requirements for each region served.
+- Verify Neon backup/restore and account deletion using a controlled test
+  account; do not use a real user's resume or credentials for these checks.
+- Replace or supplement the in-process authentication-attempt limit before
+  running multiple service instances or inviting a large audience. It does not
+  persist across restarts or coordinate limits between instances.
+- Confirm the support contact and account recovery process.
+
+GitHub Actions now compiles the backend, runs a health smoke check, and runs
+backend tests on pushes to `main` and pull requests; the workflow can also be
+started manually. No account credentials or secrets belong in source control.
 
 ## Important status
 

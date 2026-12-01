@@ -1,20 +1,17 @@
 name: JobGenius API CI
 
 on:
+  push:
+    branches:
+      - main
+  pull_request:
   workflow_dispatch:
-    inputs:
-      run_backend_tests:
-        description: Run backend compile, smoke checks, and pytest
-        type: boolean
-        required: true
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   test:
-    if: ${{ inputs.run_backend_tests }}
     runs-on: ubuntu-latest
     env:
       APP_ENV: development
@@ -46,5 +43,4 @@ jobs:
           print("Health endpoint test passed")
           PY
       - name: Run backend tests
-        if: ${{ inputs.run_backend_tests }}
         run: pytest -q

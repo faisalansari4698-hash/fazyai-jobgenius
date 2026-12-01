@@ -76,6 +76,7 @@ class UploadBodyLimitMiddleware:
         upload_paths = {
             "/api/v1/resumes/analyze",
             "/api/v1/resumes/match",
+            "/api/v1/resumes/draft",
         }
         if (
             scope["type"] != "http"
