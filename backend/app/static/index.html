@@ -345,11 +345,54 @@
 
       .account-email { color: var(--ink-muted); font-size: 13px; }
 
+      .partner-card { margin-bottom: 24px; padding: 22px; }
+
+      .partner-columns, .partner-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 12px;
+      }
+
+      .partner-stat, .partner-row {
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: #fbfcff;
+      }
+
+      .partner-stat strong { display: block; margin-top: 5px; font-size: 20px; }
+
+      .partner-list { display: grid; gap: 10px; margin-top: 15px; }
+
+      .partner-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+
+      .partner-row p { margin: 4px 0 0; color: var(--ink-muted); font-size: 13px; }
+
+      .partner-link { overflow-wrap: anywhere; }
+
+      .partner-table-wrap { overflow-x: auto; margin-top: 18px; }
+
+      .partner-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+
+      .partner-table th, .partner-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); }
+
+      .partner-table th { color: var(--ink-muted); font-weight: 650; }
+
+      .partner-inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+      .partner-inline-form .text-input { width: auto; min-width: 120px; }
+
+      .partner-message { min-height: 20px; color: var(--ink-muted); font-size: 13px; }
+
+      .partner-section-title { margin: 22px 0 10px; font-size: 15px; }
+
       @media (max-width: 740px) {
         .shell { padding: 22px 16px 42px; }
         .topbar { margin-bottom: 34px; }
         .layout { grid-template-columns: 1fr; }
         .result-card { min-height: 250px; }
+        .account-actions { flex-wrap: wrap; justify-content: flex-end; }
+        .partner-card { padding: 17px; }
       }
     </style>
   </head>
@@ -397,6 +440,68 @@
       </section>
 
       <div id="workspace" hidden>
+      <section id="partner-card" class="card partner-card" aria-labelledby="partner-title">
+        <h2 id="partner-title">Partner program</h2>
+        <p class="subheading">Refer job seekers and earn a share of their paid subscriptions.</p>
+        <p id="partner-message" class="partner-message" role="status"></p>
+        <form id="partner-application" hidden>
+          <label class="field-label" for="partner-type">Partner type</label>
+          <select id="partner-type" class="text-input" required>
+            <option value="college">College</option>
+            <option value="recruitment_agency">Recruitment agency</option>
+            <option value="training_institute">Training institute</option>
+            <option value="influencer">Influencer</option>
+          </select>
+          <label class="field-label" for="partner-organization">Organization or public name</label>
+          <input id="partner-organization" class="text-input" maxlength="160" minlength="2" required>
+          <label class="field-label" for="partner-contact">Contact name</label>
+          <input id="partner-contact" class="text-input" maxlength="120" minlength="2" required>
+          <div class="actions">
+            <button id="partner-apply" class="primary" type="submit">Apply to become a partner</button>
+          </div>
+        </form>
+        <div id="partner-dashboard" hidden>
+          <div id="partner-stats" class="partner-stats"></div>
+          <h3 class="partner-section-title">Your referral link</h3>
+          <p id="partner-referral-link" class="partner-link"></p>
+          <div class="actions">
+            <button id="copy-referral-link" class="secondary" type="button">Copy link</button>
+            <button id="request-payout" class="primary" type="button">Request available payout</button>
+          </div>
+          <div class="partner-table-wrap">
+            <h3 class="partner-section-title">Referred registrations</h3>
+            <table class="partner-table">
+              <thead><tr><th>Registered</th><th>Paid subscriptions</th><th>Earnings</th></tr></thead>
+              <tbody id="partner-referrals"></tbody>
+            </table>
+          </div>
+          <h3 class="partner-section-title">Payout history</h3>
+          <div id="partner-payouts" class="partner-list"></div>
+        </div>
+      </section>
+
+      <section id="admin-card" class="card partner-card" aria-labelledby="admin-title" hidden>
+        <h2 id="admin-title">Partner administration</h2>
+        <p class="subheading">Review applications, commissions and payout requests.</p>
+        <p id="admin-message" class="partner-message" role="status"></p>
+        <h3 class="partner-section-title">Partner applications and rates</h3>
+        <div id="admin-partners" class="partner-list"></div>
+        <h3 class="partner-section-title">Record a paid subscription</h3>
+        <p class="disclaimer">Use only after payment is confirmed in the billing provider. The payment reference is unique.</p>
+        <form id="admin-payment-form" class="partner-inline-form">
+          <input id="payment-user-id" class="text-input" type="number" min="1" placeholder="Referred user ID" required>
+          <input id="payment-reference" class="text-input" maxlength="120" placeholder="Payment reference" required>
+          <input id="payment-amount" class="text-input" type="number" min="1" placeholder="Amount (paise)" required>
+          <button class="primary" type="submit">Record payment</button>
+        </form>
+        <h3 class="partner-section-title">Recent referred users</h3>
+        <div id="admin-referrals" class="partner-list"></div>
+        <h3 class="partner-section-title">Commissions</h3>
+        <div id="admin-commissions" class="partner-list"></div>
+        <h3 class="partner-section-title">Payout requests</h3>
+        <div id="admin-payouts" class="partner-list"></div>
+      </section>
+
       <section class="hero" aria-labelledby="page-title">
         <p class="eyebrow">Resume workspace</p>
         <h1>Make your next move count.</h1>
@@ -498,6 +603,7 @@
       const registerTab = document.getElementById("register-tab");
       const accountActions = document.getElementById("account-actions");
       const accountEmail = document.getElementById("account-email");
+      const referralCode = new URLSearchParams(window.location.search).get("ref");
       let authMode = "login";
 
       function setAuthMode(mode) {
@@ -511,11 +617,13 @@
         authMessage.textContent = "";
       }
 
-      function showWorkspace(email) {
+      function showWorkspace(email, role = "user") {
         authCard.hidden = true;
         workspace.hidden = false;
         accountActions.hidden = false;
         accountEmail.textContent = email;
+        document.getElementById("admin-card").hidden = role !== "admin";
+        refreshPartnerArea(role);
       }
 
       function formatApiError(detail) {
@@ -537,6 +645,255 @@
           return typeof detail.message === "string" ? detail.message : JSON.stringify(detail);
         }
         return "Account request failed.";
+      }
+
+      async function apiRequest(path, options = {}) {
+        const response = await fetch(path, options);
+        const data = response.status === 204 ? null : await response.json();
+        if (!response.ok) throw new Error(formatApiError(data?.detail));
+        return data;
+      }
+
+      function formatMoney(amountCents) {
+        return new Intl.NumberFormat("en-IN", {
+          style: "currency",
+          currency: "INR",
+          maximumFractionDigits: 2,
+        }).format(amountCents / 100);
+      }
+
+      function partnerStat(label, value) {
+        const card = document.createElement("div");
+        card.className = "partner-stat";
+        const heading = document.createElement("span");
+        heading.className = "disclaimer";
+        heading.textContent = label;
+        const result = document.createElement("strong");
+        result.textContent = value;
+        card.append(heading, result);
+        return card;
+      }
+
+      async function refreshPartnerArea(role) {
+        const partnerMessage = document.getElementById("partner-message");
+        const application = document.getElementById("partner-application");
+        const dashboard = document.getElementById("partner-dashboard");
+        try {
+          const partner = await apiRequest("/api/v1/partners/me");
+          application.hidden = true;
+          if (partner.status !== "approved") {
+            dashboard.hidden = true;
+            partnerMessage.textContent = partner.status === "pending"
+              ? "Your application is awaiting administrator approval."
+              : "Your application was not approved. Contact support if you need help.";
+          } else {
+            partnerMessage.textContent = `${partner.organization_name} · ${partner.commission_rate}% commission`;
+            dashboard.hidden = false;
+            renderPartnerDashboard(partner);
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message === "No partner application found.") {
+            application.hidden = false;
+            dashboard.hidden = true;
+            partnerMessage.textContent = "Apply to receive a unique referral link and earn 15–25% of attributed paid subscriptions.";
+          } else {
+            partnerMessage.textContent = error instanceof Error ? error.message : "Could not load partner details.";
+          }
+        }
+        if (role === "admin") refreshAdminDashboard();
+      }
+
+      function renderPartnerDashboard(partner) {
+        document.getElementById("partner-stats").replaceChildren(
+          partnerStat("Registrations", String(partner.registrations)),
+          partnerStat("Paid subscriptions", String(partner.paid_subscriptions)),
+          partnerStat("Total earnings", formatMoney(partner.earnings_cents)),
+          partnerStat("Available", formatMoney(partner.available_earnings_cents)),
+          partnerStat("In payout review", formatMoney(partner.in_payout_cents)),
+        );
+        const referralLink = document.getElementById("partner-referral-link");
+        referralLink.textContent = partner.referral_link;
+        document.getElementById("partner-referrals").replaceChildren(
+          ...partner.referrals.map((referral) => {
+            const row = document.createElement("tr");
+            for (const value of [
+              new Date(referral.registered_at).toLocaleDateString(),
+              String(referral.paid_subscriptions),
+              formatMoney(referral.earnings_cents),
+            ]) {
+              const cell = document.createElement("td");
+              cell.textContent = value;
+              row.append(cell);
+            }
+            return row;
+          }),
+        );
+        const payouts = document.getElementById("partner-payouts");
+        payouts.replaceChildren();
+        for (const payout of partner.payouts) {
+          const row = document.createElement("article");
+          row.className = "partner-row";
+          const description = document.createElement("p");
+          description.textContent = `${formatMoney(payout.amount_cents)} · ${payout.status} · ${new Date(payout.requested_at).toLocaleDateString()}`;
+          row.append(description);
+          payouts.append(row);
+        }
+        document.getElementById("request-payout").disabled = partner.available_earnings_cents <= 0;
+      }
+
+      function makeAdminRow(titleText, detailText) {
+        const row = document.createElement("article");
+        row.className = "partner-row";
+        const text = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = titleText;
+        const detail = document.createElement("p");
+        detail.textContent = detailText;
+        text.append(title, detail);
+        row.append(text);
+        return row;
+      }
+
+      async function refreshAdminDashboard() {
+        const message = document.getElementById("admin-message");
+        try {
+          const [partnerData, commissionData, payoutData, referralData] = await Promise.all([
+            apiRequest("/api/v1/admin/partners"),
+            apiRequest("/api/v1/admin/commissions"),
+            apiRequest("/api/v1/admin/payouts"),
+            apiRequest("/api/v1/admin/referrals"),
+          ]);
+          renderAdminPartners(partnerData.partners);
+          renderAdminCommissions(commissionData.commissions);
+          renderAdminPayouts(payoutData.payouts);
+          renderAdminReferrals(referralData.referrals);
+          message.textContent = "";
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "Could not load administration data.";
+        }
+      }
+
+      function renderAdminPartners(partners) {
+        const list = document.getElementById("admin-partners");
+        list.replaceChildren();
+        for (const partner of partners) {
+          const row = makeAdminRow(
+            `${partner.organization_name} · ${partner.status}`,
+            `${partner.email} · ${partner.partner_type} · ${partner.registrations} registrations · ${partner.paid_subscriptions} paid · ${formatMoney(partner.earnings_cents)}`,
+          );
+          if (partner.status === "pending") {
+            const rate = document.createElement("input");
+            rate.className = "text-input";
+            rate.type = "number";
+            rate.min = "15";
+            rate.max = "25";
+            rate.step = "0.01";
+            rate.value = partner.commission_rate;
+            rate.setAttribute("aria-label", `Commission rate for ${partner.organization_name}`);
+            row.append(rate);
+            for (const status of ["approved", "rejected"]) {
+              const button = document.createElement("button");
+              button.className = status === "approved" ? "primary" : "secondary";
+              button.type = "button";
+              button.textContent = status === "approved" ? "Approve" : "Reject";
+              button.addEventListener("click", async () => {
+                try {
+                  await apiRequest(`/api/v1/admin/partners/${partner.id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ status, commission_rate: Number(rate.value) }),
+                  });
+                  await refreshAdminDashboard();
+                } catch (error) {
+                  document.getElementById("admin-message").textContent = error instanceof Error ? error.message : "Could not update partner.";
+                }
+              });
+              row.append(button);
+            }
+          } else if (partner.status === "approved") {
+            const rate = document.createElement("input");
+            rate.className = "text-input";
+            rate.type = "number";
+            rate.min = "15";
+            rate.max = "25";
+            rate.step = "0.01";
+            rate.value = partner.commission_rate;
+            rate.setAttribute("aria-label", `New commission rate for ${partner.organization_name}`);
+            const save = document.createElement("button");
+            save.className = "secondary";
+            save.type = "button";
+            save.textContent = "Update rate";
+            save.addEventListener("click", async () => {
+              try {
+                await apiRequest(`/api/v1/admin/partners/${partner.id}/commission-rate`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ commission_rate: Number(rate.value) }),
+                });
+                await refreshAdminDashboard();
+              } catch (error) {
+                document.getElementById("admin-message").textContent = error instanceof Error ? error.message : "Could not update rate.";
+              }
+            });
+            row.append(rate, save);
+          }
+          list.append(row);
+        }
+      }
+
+      function renderAdminReferrals(referrals) {
+        const list = document.getElementById("admin-referrals");
+        list.replaceChildren();
+        for (const referral of referrals) {
+          list.append(makeAdminRow(
+            `User ${referral.user_id} · ${referral.email}`,
+            `${referral.partner} · ${referral.referral_code} · registered ${new Date(referral.registered_at).toLocaleDateString()}`,
+          ));
+        }
+      }
+
+      function renderAdminCommissions(commissions) {
+        const list = document.getElementById("admin-commissions");
+        list.replaceChildren();
+        for (const commission of commissions) {
+          list.append(makeAdminRow(
+            `${commission.partner} · ${formatMoney(commission.amount_cents)} · ${commission.status}`,
+            `${commission.rate}% · payment ${commission.payment_reference} · ${new Date(commission.created_at).toLocaleDateString()}`,
+          ));
+        }
+      }
+
+      function renderAdminPayouts(payouts) {
+        const list = document.getElementById("admin-payouts");
+        list.replaceChildren();
+        for (const payout of payouts) {
+          const row = makeAdminRow(
+            `${payout.partner} · ${formatMoney(payout.amount_cents)} · ${payout.status}`,
+            `${payout.email} · requested ${new Date(payout.requested_at).toLocaleDateString()}`,
+          );
+          if (payout.status === "requested") {
+            for (const status of ["paid", "rejected"]) {
+              const button = document.createElement("button");
+              button.className = status === "paid" ? "primary" : "secondary";
+              button.type = "button";
+              button.textContent = status === "paid" ? "Mark paid" : "Reject payout";
+              button.addEventListener("click", async () => {
+                try {
+                  await apiRequest(`/api/v1/admin/payouts/${payout.id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ status }),
+                  });
+                  await refreshAdminDashboard();
+                } catch (error) {
+                  document.getElementById("admin-message").textContent = error instanceof Error ? error.message : "Could not update payout.";
+                }
+              });
+              row.append(button);
+            }
+          }
+          list.append(row);
+        }
       }
 
       function formatResumeDraft(text) {
@@ -662,7 +1019,7 @@
           const response = await fetch("/api/v1/auth/me");
           if (!response.ok) return;
           const account = await response.json();
-          showWorkspace(account.email);
+          showWorkspace(account.email, account.role);
         } catch {
           authMessage.textContent = "Could not reach the JobGenius server.";
         }
@@ -689,12 +1046,13 @@
               email,
               password,
               privacy_acknowledged: authMode === "register" && privacyAcknowledged.checked,
+              ...(authMode === "register" && referralCode ? { referral_code: referralCode } : {}),
             }),
           });
           const data = await response.json();
           if (!response.ok) throw new Error(formatApiError(data.detail));
           passwordInput.value = "";
-          showWorkspace(data.email);
+          showWorkspace(data.email, data.role);
         } catch (error) {
           authMessage.textContent = error instanceof Error
             ? error.message
@@ -707,6 +1065,72 @@
       loginTab.addEventListener("click", () => setAuthMode("login"));
       registerTab.addEventListener("click", () => setAuthMode("register"));
       authSubmit.addEventListener("click", submitAuth);
+      document.getElementById("partner-application").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = document.getElementById("partner-message");
+        const button = document.getElementById("partner-apply");
+        button.disabled = true;
+        try {
+          await apiRequest("/api/v1/partners/apply", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              partner_type: document.getElementById("partner-type").value,
+              organization_name: document.getElementById("partner-organization").value.trim(),
+              contact_name: document.getElementById("partner-contact").value.trim(),
+            }),
+          });
+          await refreshPartnerArea("user");
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "Could not submit partner application.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+      document.getElementById("copy-referral-link").addEventListener("click", async () => {
+        const message = document.getElementById("partner-message");
+        try {
+          await navigator.clipboard.writeText(document.getElementById("partner-referral-link").textContent);
+          message.textContent = "Referral link copied.";
+        } catch {
+          message.textContent = "Copy is unavailable. Select and copy the referral link.";
+        }
+      });
+      document.getElementById("request-payout").addEventListener("click", async () => {
+        const message = document.getElementById("partner-message");
+        try {
+          await apiRequest("/api/v1/partners/payouts", { method: "POST" });
+          message.textContent = "Payout request submitted for review.";
+          await refreshPartnerArea("user");
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "Could not request a payout.";
+        }
+      });
+      document.getElementById("admin-payment-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = document.getElementById("admin-message");
+        const submit = event.currentTarget.querySelector("button[type=submit]");
+        submit.disabled = true;
+        try {
+          await apiRequest("/api/v1/admin/subscription-payments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              user_id: Number(document.getElementById("payment-user-id").value),
+              external_reference: document.getElementById("payment-reference").value.trim(),
+              amount_cents: Number(document.getElementById("payment-amount").value),
+              currency: "INR",
+            }),
+          });
+          event.currentTarget.reset();
+          message.textContent = "Paid subscription recorded.";
+          await refreshAdminDashboard();
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "Could not record payment.";
+        } finally {
+          submit.disabled = false;
+        }
+      });
       passwordInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") submitAuth();
       });

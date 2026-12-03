@@ -3,14 +3,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy import case, func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.auth import (
     clear_session_cookie,
+    get_current_admin,
     get_current_user,
     hash_password,
     rate_limit_auth,
@@ -20,7 +25,13 @@ from app.auth import (
     verify_password,
 )
 from app.db import (
+    Commission,
+    Partner,
+    Payout,
+    SubscriptionPayment,
     User,
+    calculate_commission_cents,
+    create_referral_code,
     create_database_engine,
     create_schema,
     create_session_factory,
@@ -143,6 +154,7 @@ class RegisterRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=128)
     privacy_acknowledged: bool
+    referral_code: str | None = Field(default=None, min_length=4, max_length=20)
 
 
 class LoginRequest(BaseModel):
@@ -158,8 +170,88 @@ class DownloadRequest(BaseModel):
     object_key: str = Field(min_length=1, max_length=500)
 
 
+class PartnerApplicationRequest(BaseModel):
+    partner_type: Literal[
+        "college", "recruitment_agency", "training_institute", "influencer"
+    ]
+    organization_name: str = Field(min_length=2, max_length=160)
+    contact_name: str = Field(min_length=2, max_length=120)
+
+
+class PartnerDecisionRequest(BaseModel):
+    status: Literal["approved", "rejected"]
+    commission_rate: Decimal = Field(ge=15, le=25, max_digits=5, decimal_places=2)
+
+
+class CommissionRateRequest(BaseModel):
+    commission_rate: Decimal = Field(ge=15, le=25, max_digits=5, decimal_places=2)
+
+
+class SubscriptionPaymentRequest(BaseModel):
+    user_id: int = Field(gt=0)
+    external_reference: str = Field(min_length=1, max_length=120)
+    amount_cents: int = Field(gt=0, le=100_000_000_00)
+    currency: Literal["INR"] = "INR"
+
+
+class PayoutDecisionRequest(BaseModel):
+    status: Literal["paid", "rejected"]
+    admin_note: str | None = Field(default=None, max_length=500)
+
+
 def _session_factory(request: Request):
     return request.app.state.session_factory
+
+
+def _approved_partner(session_factory, user_id: int) -> Partner:
+    with session_factory() as session:
+        partner = session.scalar(
+            select(Partner).where(
+                Partner.user_id == user_id,
+                Partner.status == "approved",
+            )
+        )
+        if partner is None:
+            raise HTTPException(
+                status_code=403,
+                detail="An approved partner account is required.",
+            )
+        session.expunge(partner)
+        return partner
+
+
+def _payout_payload(payout: Payout) -> dict:
+    return {
+        "id": payout.id,
+        "amount_cents": payout.amount_cents,
+        "status": payout.status,
+        "requested_at": payout.requested_at.isoformat(),
+        "paid_at": payout.paid_at.isoformat() if payout.paid_at else None,
+        "admin_note": payout.admin_note,
+    }
+
+
+def _partner_payload(partner: Partner) -> dict:
+    return {
+        "id": partner.id,
+        "user_id": partner.user_id,
+        "partner_type": partner.partner_type,
+        "organization_name": partner.organization_name,
+        "contact_name": partner.contact_name,
+        "status": partner.status,
+        "referral_code": partner.referral_code,
+        "commission_rate": str(partner.commission_rate),
+        "created_at": partner.created_at.isoformat(),
+    }
+
+
+def _role_for_user(user: User) -> str:
+    allowed_emails = {
+        email.strip().lower()
+        for email in os.getenv("JOBGENIUS_ADMIN_EMAILS", "").split(",")
+        if email.strip()
+    }
+    return "admin" if user.email in allowed_emails else user.role
 
 
 @app.get("/healthz")
@@ -193,11 +285,12 @@ def register(
             email=email,
             password_hash=password_hash,
             privacy_accepted_at=datetime.now(timezone.utc),
+            referral_code=payload.referral_code,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     set_session_cookie(response, user.id)
-    return {"email": user.email}
+    return {"email": user.email, "role": _role_for_user(user)}
 
 
 @app.post("/api/v1/auth/login")
@@ -217,12 +310,489 @@ def login(
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     set_session_cookie(response, user.id)
-    return {"email": user.email}
+    return {"email": user.email, "role": _role_for_user(user)}
 
 
 @app.get("/api/v1/auth/me")
 def current_account(user: User = Depends(get_current_user)):
-    return {"email": user.email}
+    return {"email": user.email, "role": _role_for_user(user)}
+
+
+@app.post("/api/v1/partners/apply", status_code=201)
+def apply_as_partner(
+    payload: PartnerApplicationRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    _: None = Depends(require_same_origin),
+):
+    session_factory = _session_factory(request)
+    with session_factory() as session:
+        existing = session.scalar(select(Partner).where(Partner.user_id == user.id))
+        if existing is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="A partner application already exists for this account.",
+            )
+        partner = Partner(
+            user_id=user.id,
+            partner_type=payload.partner_type,
+            organization_name=payload.organization_name.strip(),
+            contact_name=payload.contact_name.strip(),
+            status="pending",
+            referral_code=create_referral_code(),
+            commission_rate=Decimal("15.00"),
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        session.add(partner)
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Could not create the partner application. Please retry.",
+            ) from exc
+        session.refresh(partner)
+        return _partner_payload(partner)
+
+
+@app.get("/api/v1/partners/me")
+def partner_dashboard(
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    session_factory = _session_factory(request)
+    with session_factory() as session:
+        partner = session.scalar(select(Partner).where(Partner.user_id == user.id))
+        if partner is None:
+            raise HTTPException(status_code=404, detail="No partner application found.")
+        if partner.status != "approved":
+            return {**_partner_payload(partner), "referral_link": None}
+
+        referred_users = session.scalars(
+            select(User)
+            .where(User.referred_by_partner_id == partner.id)
+            .order_by(User.created_at.desc())
+            .limit(100)
+        ).all()
+        referrals = []
+        for referred_user in referred_users:
+            payment_count = session.scalar(
+                select(func.count(SubscriptionPayment.id)).where(
+                    SubscriptionPayment.user_id == referred_user.id
+                )
+            ) or 0
+            earnings = session.scalar(
+                select(func.coalesce(func.sum(Commission.amount_cents), 0))
+                .join(
+                    SubscriptionPayment,
+                    Commission.payment_id == SubscriptionPayment.id,
+                )
+                .where(
+                    Commission.partner_id == partner.id,
+                    SubscriptionPayment.user_id == referred_user.id,
+                )
+            ) or 0
+            referrals.append(
+                {
+                    "registered_at": referred_user.created_at.isoformat(),
+                    "paid_subscriptions": payment_count,
+                    "earnings_cents": int(earnings),
+                }
+            )
+
+        totals = session.execute(
+            select(
+                func.coalesce(func.sum(Commission.amount_cents), 0),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Commission.status == "paid", Commission.amount_cents),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (Commission.status == "accrued")
+                                & Commission.payout_id.is_(None),
+                                Commission.amount_cents,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (Commission.status == "accrued")
+                                & Commission.payout_id.is_not(None),
+                                Commission.amount_cents,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            ).where(Commission.partner_id == partner.id)
+        ).one()
+        registration_count = session.scalar(
+            select(func.count(User.id)).where(
+                User.referred_by_partner_id == partner.id
+            )
+        ) or 0
+        payment_count = session.scalar(
+            select(func.count(Commission.id)).where(
+                Commission.partner_id == partner.id
+            )
+        ) or 0
+        payouts = session.scalars(
+            select(Payout)
+            .where(Payout.partner_id == partner.id)
+            .order_by(Payout.requested_at.desc())
+        ).all()
+        base_url = str(request.base_url).rstrip("/")
+        return {
+            **_partner_payload(partner),
+            "referral_link": f"{base_url}/?ref={partner.referral_code}",
+            "registrations": int(registration_count),
+            "paid_subscriptions": int(payment_count),
+            "earnings_cents": int(totals[0]),
+            "paid_earnings_cents": int(totals[1]),
+            "available_earnings_cents": int(totals[2]),
+            "in_payout_cents": int(totals[3]),
+            "referrals": referrals,
+            "payouts": [_payout_payload(payout) for payout in payouts],
+        }
+
+
+@app.post("/api/v1/partners/payouts", status_code=201)
+def request_partner_payout(
+    request: Request,
+    user: User = Depends(get_current_user),
+    _: None = Depends(require_same_origin),
+):
+    session_factory = _session_factory(request)
+    with session_factory() as session:
+        partner = session.scalar(
+            select(Partner).where(
+                Partner.user_id == user.id,
+                Partner.status == "approved",
+            )
+        )
+        if partner is None:
+            raise HTTPException(
+                status_code=403,
+                detail="An approved partner account is required.",
+            )
+        commissions = session.scalars(
+            select(Commission)
+            .where(
+                Commission.partner_id == partner.id,
+                Commission.status == "accrued",
+                Commission.payout_id.is_(None),
+            )
+            .with_for_update()
+        ).all()
+        amount_cents = sum(commission.amount_cents for commission in commissions)
+        if amount_cents <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail="There are no available earnings to request.",
+            )
+        payout = Payout(
+            partner_id=partner.id,
+            amount_cents=amount_cents,
+            status="requested",
+            requested_at=datetime.now(timezone.utc),
+        )
+        session.add(payout)
+        session.flush()
+        for commission in commissions:
+            commission.payout_id = payout.id
+        session.commit()
+        session.refresh(payout)
+        return _payout_payload(payout)
+
+
+@app.get("/api/v1/admin/partners")
+def admin_list_partners(
+    request: Request,
+    status: Literal["pending", "approved", "rejected"] | None = None,
+    _: User = Depends(get_current_admin),
+):
+    with _session_factory(request)() as session:
+        query = select(Partner).order_by(Partner.created_at.desc())
+        if status:
+            query = query.where(Partner.status == status)
+        partners = session.scalars(query).all()
+        results = []
+        for partner in partners:
+            registrations = session.scalar(
+                select(func.count(User.id)).where(
+                    User.referred_by_partner_id == partner.id
+                )
+            ) or 0
+            paid_subscriptions = session.scalar(
+                select(func.count(Commission.id)).where(
+                    Commission.partner_id == partner.id
+                )
+            ) or 0
+            earnings = session.scalar(
+                select(func.coalesce(func.sum(Commission.amount_cents), 0)).where(
+                    Commission.partner_id == partner.id
+                )
+            ) or 0
+            results.append(
+                {
+                    **_partner_payload(partner),
+                    "email": session.get(User, partner.user_id).email,
+                    "registrations": int(registrations),
+                    "paid_subscriptions": int(paid_subscriptions),
+                    "earnings_cents": int(earnings),
+                }
+            )
+        return {"partners": results}
+
+
+@app.patch("/api/v1/admin/partners/{partner_id}")
+def admin_decide_partner(
+    partner_id: int,
+    payload: PartnerDecisionRequest,
+    request: Request,
+    _: User = Depends(get_current_admin),
+    __: None = Depends(require_same_origin),
+):
+    with _session_factory(request)() as session:
+        partner = session.get(Partner, partner_id)
+        if partner is None:
+            raise HTTPException(status_code=404, detail="Partner not found.")
+        if partner.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Only pending partner applications can be reviewed.",
+            )
+        partner.status = payload.status
+        partner.commission_rate = payload.commission_rate
+        partner.updated_at = datetime.now(timezone.utc)
+        owner = session.get(User, partner.user_id)
+        owner.role = "partner" if payload.status == "approved" else "user"
+        session.commit()
+        session.refresh(partner)
+        return _partner_payload(partner)
+
+
+@app.patch("/api/v1/admin/partners/{partner_id}/commission-rate")
+def admin_update_commission_rate(
+    partner_id: int,
+    payload: CommissionRateRequest,
+    request: Request,
+    _: User = Depends(get_current_admin),
+    __: None = Depends(require_same_origin),
+):
+    with _session_factory(request)() as session:
+        partner = session.get(Partner, partner_id)
+        if partner is None:
+            raise HTTPException(status_code=404, detail="Partner not found.")
+        if partner.status != "approved":
+            raise HTTPException(
+                status_code=409,
+                detail="Commission rates can only be changed for approved partners.",
+            )
+        partner.commission_rate = payload.commission_rate
+        partner.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(partner)
+        return _partner_payload(partner)
+
+
+@app.get("/api/v1/admin/referrals")
+def admin_list_referrals(
+    request: Request,
+    _: User = Depends(get_current_admin),
+):
+    with _session_factory(request)() as session:
+        records = session.execute(
+            select(User, Partner)
+            .join(Partner, User.referred_by_partner_id == Partner.id)
+            .order_by(User.created_at.desc())
+            .limit(500)
+        ).all()
+        return {
+            "referrals": [
+                {
+                    "user_id": referred_user.id,
+                    "email": referred_user.email,
+                    "partner": partner.organization_name,
+                    "referral_code": partner.referral_code,
+                    "registered_at": referred_user.created_at.isoformat(),
+                }
+                for referred_user, partner in records
+            ]
+        }
+
+
+@app.get("/api/v1/admin/commissions")
+def admin_list_commissions(
+    request: Request,
+    _: User = Depends(get_current_admin),
+):
+    with _session_factory(request)() as session:
+        records = session.execute(
+            select(Commission, Partner, SubscriptionPayment)
+            .join(Partner, Commission.partner_id == Partner.id)
+            .join(SubscriptionPayment, Commission.payment_id == SubscriptionPayment.id)
+            .order_by(Commission.created_at.desc())
+            .limit(100)
+        ).all()
+        return {
+            "commissions": [
+                {
+                    "id": commission.id,
+                    "partner": partner.organization_name,
+                    "referral_code": partner.referral_code,
+                    "payment_reference": payment.external_reference,
+                    "rate": str(commission.rate),
+                    "amount_cents": commission.amount_cents,
+                    "status": commission.status,
+                    "created_at": commission.created_at.isoformat(),
+                }
+                for commission, partner, payment in records
+            ]
+        }
+
+
+@app.post("/api/v1/admin/subscription-payments", status_code=201)
+def admin_record_subscription_payment(
+    payload: SubscriptionPaymentRequest,
+    request: Request,
+    _: User = Depends(get_current_admin),
+    __: None = Depends(require_same_origin),
+):
+    now = datetime.now(timezone.utc)
+    with _session_factory(request)() as session:
+        user = session.get(User, payload.user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        if session.scalar(
+            select(SubscriptionPayment).where(
+                SubscriptionPayment.external_reference
+                == payload.external_reference.strip()
+            )
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This payment reference has already been recorded.",
+            )
+        payment = SubscriptionPayment(
+            user_id=user.id,
+            external_reference=payload.external_reference.strip(),
+            amount_cents=payload.amount_cents,
+            currency=payload.currency,
+            paid_at=now,
+        )
+        session.add(payment)
+        session.flush()
+        partner = session.get(Partner, user.referred_by_partner_id)
+        commission = None
+        if partner is not None and partner.status == "approved":
+            commission = Commission(
+                partner_id=partner.id,
+                payment_id=payment.id,
+                rate=partner.commission_rate,
+                amount_cents=calculate_commission_cents(
+                    payload.amount_cents, partner.commission_rate
+                ),
+                status="accrued",
+                created_at=now,
+            )
+            session.add(commission)
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="This payment reference has already been recorded.",
+            ) from exc
+        return {
+            "payment_id": payment.id,
+            "user_id": user.id,
+            "commission_cents": commission.amount_cents if commission else 0,
+        }
+
+
+@app.get("/api/v1/admin/payouts")
+def admin_list_payouts(
+    request: Request,
+    status: Literal["requested", "paid", "rejected"] | None = None,
+    _: User = Depends(get_current_admin),
+):
+    with _session_factory(request)() as session:
+        query = (
+            select(Payout, Partner, User)
+            .join(Partner, Payout.partner_id == Partner.id)
+            .join(User, Partner.user_id == User.id)
+            .order_by(Payout.requested_at.desc())
+        )
+        if status:
+            query = query.where(Payout.status == status)
+        records = session.execute(query).all()
+        return {
+            "payouts": [
+                {
+                    **_payout_payload(payout),
+                    "partner": partner.organization_name,
+                    "email": owner.email,
+                }
+                for payout, partner, owner in records
+            ]
+        }
+
+
+@app.patch("/api/v1/admin/payouts/{payout_id}")
+def admin_decide_payout(
+    payout_id: int,
+    payload: PayoutDecisionRequest,
+    request: Request,
+    _: User = Depends(get_current_admin),
+    __: None = Depends(require_same_origin),
+):
+    with _session_factory(request)() as session:
+        payout = session.get(Payout, payout_id)
+        if payout is None:
+            raise HTTPException(status_code=404, detail="Payout not found.")
+        if payout.status != "requested":
+            raise HTTPException(
+                status_code=409,
+                detail="Only requested payouts can be reviewed.",
+            )
+        payout.status = payload.status
+        payout.admin_note = payload.admin_note.strip() if payload.admin_note else None
+        if payload.status == "paid":
+            payout.paid_at = datetime.now(timezone.utc)
+            session.query(Commission).filter(
+                Commission.payout_id == payout.id
+            ).update(
+                {Commission.status: "paid"},
+                synchronize_session=False,
+            )
+        else:
+            session.query(Commission).filter(
+                Commission.payout_id == payout.id
+            ).update(
+                {Commission.payout_id: None},
+                synchronize_session=False,
+            )
+        session.commit()
+        session.refresh(payout)
+        return _payout_payload(payout)
 
 
 @app.post("/api/v1/auth/logout")

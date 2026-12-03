@@ -79,6 +79,40 @@ global audience. No mailing address or separate support page was supplied.
 The notice remains a draft and needs operator/legal review for the regions
 served before accepting public users.
 
+## Partner management
+
+Signed-in users can apply as a college, recruitment agency, training institute,
+or influencer. Applications require administrator approval. Approved partners
+receive a unique referral code/link and a dashboard with attributed
+registrations, paid-subscription conversions, accrued earnings, and payout
+status. Commission rates are set per partner and constrained to 15–25%;
+existing commissions retain the rate captured when payment was recorded.
+
+Set `JOBGENIUS_ADMIN_EMAILS` to a comma-separated list of administrator account
+emails in the deployment environment (for example
+`admin@example.com,ops@example.com`). Create/sign in to an account with one of
+those addresses to use the administrator dashboard and APIs. Do not grant admin
+access to a public or shared mailbox.
+
+Database changes are versioned in `backend/migrations/`. With the backend
+environment configured, run `cd backend && alembic upgrade head` before
+deploying. Startup retains the existing SQLAlchemy schema creation path and
+adds the partner columns for compatibility with existing installs. `DATABASE_URL`
+continues to use the existing Neon PostgreSQL configuration; local development
+and tests use SQLite.
+
+There is no payment-provider integration in this repository. After a
+subscription payment is confirmed in the billing provider, an administrator
+records it through `POST /api/v1/admin/subscription-payments` using the referred
+user ID, a unique provider payment reference, and the amount in INR paise.
+Recording is idempotency-protected by the unique reference and creates the
+partner commission only when the user has approved-partner attribution.
+Partners can request their available accrued balance; administrators mark
+payout requests paid or rejected. The API does not collect or transfer money.
+The relevant endpoints require the existing signed-in session and
+same-origin protection; admin operations additionally require the configured
+admin role.
+
 ## Public web preview
 
 The source is in a private GitHub repository and the public preview is hosted

@@ -8,7 +8,7 @@ import re
 import secrets
 from time import monotonic, time
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, Request, Response, status
 
 from app.db import User, get_user_by_id
 
@@ -155,6 +155,20 @@ def get_current_user(request: Request) -> User:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sign in to continue.",
+        )
+    return user
+
+
+def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    allowed_emails = {
+        email.strip().lower()
+        for email in os.getenv("JOBGENIUS_ADMIN_EMAILS", "").split(",")
+        if email.strip()
+    }
+    if user.role != "admin" and user.email not in allowed_emails:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access is required.",
         )
     return user
 

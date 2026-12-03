@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 import os
+import secrets
 import socket
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import psycopg
-from sqlalchemy import DateTime, String, create_engine, make_url, select
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    create_engine,
+    inspect,
+    make_url,
+    select,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -22,6 +34,65 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(128))
     privacy_accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    role: Mapped[str] = mapped_column(String(20), default="user", server_default="user")
+    referred_by_partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Partner(Base):
+    __tablename__ = "partners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    partner_type: Mapped[str] = mapped_column(String(30))
+    organization_name: Mapped[str] = mapped_column(String(160))
+    contact_name: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    referral_code: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    commission_rate: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), default=Decimal("15.00")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SubscriptionPayment(Base):
+    __tablename__ = "subscription_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    external_reference: Mapped[str] = mapped_column(String(120), unique=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Payout(Base):
+    __tablename__ = "partner_payouts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="requested", index=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    admin_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class Commission(Base):
+    __tablename__ = "partner_commissions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    payment_id: Mapped[int] = mapped_column(
+        ForeignKey("subscription_payments.id"), unique=True
+    )
+    payout_id: Mapped[int | None] = mapped_column(
+        ForeignKey("partner_payouts.id"), nullable=True, index=True
+    )
+    rate: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="accrued", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -91,6 +162,20 @@ def create_session_factory(engine) -> sessionmaker[Session]:
 
 def create_schema(engine) -> None:
     Base.metadata.create_all(engine)
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    with engine.begin() as connection:
+        if "role" not in user_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user'"
+            )
+        if "referred_by_partner_id" not in user_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN referred_by_partner_id INTEGER"
+            )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_users_referred_by_partner_id "
+            "ON users (referred_by_partner_id)"
+        )
 
 
 def register_user(
@@ -99,12 +184,28 @@ def register_user(
     email: str,
     password_hash: str,
     privacy_accepted_at: datetime,
+    referral_code: str | None = None,
 ) -> User:
+    referred_by_partner_id = None
+    if referral_code:
+        code = referral_code.strip().upper()
+        with session_factory() as session:
+            partner = session.scalar(
+                select(Partner).where(
+                    Partner.referral_code == code,
+                    Partner.status == "approved",
+                )
+            )
+        if partner is None:
+            raise ValueError("The referral code is invalid or inactive.")
+        referred_by_partner_id = partner.id
+
     user = User(
         email=email,
         password_hash=password_hash,
         privacy_accepted_at=privacy_accepted_at,
         created_at=datetime.now(timezone.utc),
+        referred_by_partner_id=referred_by_partner_id,
     )
     with session_factory() as session:
         session.add(user)
@@ -142,5 +243,43 @@ def delete_user(session_factory: sessionmaker[Session], user_id: int) -> None:
     with session_factory() as session:
         user = session.get(User, user_id)
         if user is not None:
+            partner = session.scalar(select(Partner).where(Partner.user_id == user_id))
+            if partner is not None:
+                session.query(Commission).filter(
+                    Commission.partner_id == partner.id
+                ).delete(synchronize_session=False)
+                session.query(Payout).filter(Payout.partner_id == partner.id).delete(
+                    synchronize_session=False
+                )
+                session.query(User).filter(
+                    User.referred_by_partner_id == partner.id
+                ).update(
+                    {User.referred_by_partner_id: None},
+                    synchronize_session=False,
+                )
+                session.delete(partner)
+            payment_ids = select(SubscriptionPayment.id).where(
+                SubscriptionPayment.user_id == user_id
+            )
+            session.query(Commission).filter(
+                Commission.payment_id.in_(payment_ids)
+            ).delete(synchronize_session=False)
+            session.query(SubscriptionPayment).filter(
+                SubscriptionPayment.user_id == user_id
+            ).delete(synchronize_session=False)
             session.delete(user)
             session.commit()
+
+
+def calculate_commission_cents(amount_cents: int, rate: Decimal) -> int:
+    if amount_cents < 0 or rate < Decimal("0"):
+        raise ValueError("Amount and commission rate cannot be negative.")
+    return int(
+        (Decimal(amount_cents) * rate / Decimal("100")).quantize(
+            Decimal("1"), rounding=ROUND_HALF_UP
+        )
+    )
+
+
+def create_referral_code() -> str:
+    return secrets.token_hex(5).upper()

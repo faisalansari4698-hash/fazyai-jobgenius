@@ -16,5 +16,7 @@ services:
         sync: false
       - key: JOBGENIUS_SESSION_SECRET
         sync: false
+      - key: JOBGENIUS_ADMIN_EMAILS
+        sync: false
       - key: APP_ENV
         value: production
