@@ -27,7 +27,7 @@ def register(client, email, referral_code=None):
         "/api/v1/auth/register",
         json={
             "email": email,
-            "password": "a-unique-test-password",
+            "password": "validPass7!",
             "privacy_acknowledged": True,
             "referral_code": referral_code,
         },
