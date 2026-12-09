@@ -531,12 +531,17 @@
           <div class="actions">
             <button id="analyze" class="primary" type="button">Analyze resume</button>
             <button id="match" class="secondary" type="button">Match to job</button>
+            <button id="gemini-match" class="secondary" type="button">AI-assisted job match</button>
             <button id="prepare-draft" class="secondary" type="button">Prepare editable draft</button>
           </div>
 
           <label class="check-row privacy-note">
             <input id="privacy-consent" type="checkbox">
             <span>I consent to sending this resume to the JobGenius server and its hosting provider for in-memory processing. The app does not intentionally store the file. <a href="/privacy.html" target="_blank" rel="noopener">Read the notice</a>. Limit: 10 MB.</span>
+          </label>
+          <label class="check-row privacy-note">
+            <input id="gemini-consent" type="checkbox">
+            <span>Optional: I agree to send extracted resume text and this job description to Google Gemini for an AI-assisted match. Google’s free-tier terms may allow submitted data to be used to improve its services. <a href="https://ai.google.dev/gemini-api/docs/terms" target="_blank" rel="noopener">Review Gemini terms</a>. You can use rule-based matching without this consent.</span>
           </label>
         </section>
 
@@ -586,6 +591,7 @@
       const jobDescriptionInput = document.getElementById("job-description");
       const analyzeButton = document.getElementById("analyze");
       const matchButton = document.getElementById("match");
+      const geminiMatchButton = document.getElementById("gemini-match");
       const prepareDraftButton = document.getElementById("prepare-draft");
       const resultState = document.getElementById("result-state");
       const resultContent = document.getElementById("result-content");
@@ -600,6 +606,7 @@
       const emailInput = document.getElementById("email");
       const passwordInput = document.getElementById("password");
       const privacyConsent = document.getElementById("privacy-consent");
+      const geminiConsent = document.getElementById("gemini-consent");
       const privacyAcknowledged = document.getElementById("privacy-acknowledged");
       const authSubmit = document.getElementById("auth-submit");
       const registrationConsent = document.getElementById("registration-consent");
@@ -1164,6 +1171,7 @@
       function setBusy(busy, message) {
         analyzeButton.disabled = busy;
         matchButton.disabled = busy;
+        geminiMatchButton.disabled = busy;
         prepareDraftButton.disabled = busy;
         resultContent.classList.remove("visible");
         resultState.classList.remove("error");
@@ -1220,6 +1228,32 @@
           addSection(resultContent, "Limitations", data.limitations || []);
           addSection(resultContent, "Important note", data.estimated_skill_match?.disclaimer || "Rule-based prototype result.");
         }
+        resultState.hidden = true;
+        resultContent.classList.add("visible");
+      }
+
+      function renderGeminiMatch(data) {
+        resultContent.replaceChildren();
+        const assessment = data.estimated_ai_match || {};
+        const score = document.createElement("div");
+        score.className = "score";
+        const number = document.createElement("strong");
+        number.textContent = String(assessment.match_score);
+        const suffix = document.createElement("span");
+        suffix.textContent = "/ 100 estimated Gemini match";
+        score.append(number, suffix);
+        resultContent.append(score);
+        addSection(resultContent, "AI assessment", assessment.summary || "");
+        addSection(resultContent, "Relevant skills identified", assessment.matched_skills || []);
+        addSection(resultContent, "Potential gaps to review", assessment.gaps || []);
+        addSection(resultContent, "Resume strengths for this role", assessment.strengths || []);
+        addSection(resultContent, "Suggestions", assessment.suggestions || []);
+        addSection(
+          resultContent,
+          "Rule-based skills comparison",
+          `Matched: ${(data.rule_based_match?.matched_skills || []).join(", ") || "none detected"}; not detected: ${(data.rule_based_match?.missing_skills || []).join(", ") || "none detected"}`,
+        );
+        addSection(resultContent, "Important note", data.disclaimer || "AI results are estimates, not hiring decisions.");
         resultState.hidden = true;
         resultContent.classList.add("visible");
       }
@@ -1296,8 +1330,70 @@
         }
       }
 
+      async function submitGeminiMatch() {
+        if (!privacyConsent.checked) {
+          setBusy(false, "Confirm consent to send this resume to the JobGenius server for processing.");
+          resultState.classList.add("error");
+          return;
+        }
+        if (!geminiConsent.checked) {
+          setBusy(false, "Review the separate Google Gemini disclosure and consent before using AI-assisted matching.");
+          resultState.classList.add("error");
+          return;
+        }
+        const file = resumeInput.files?.[0];
+        if (!file) {
+          setBusy(false, "Choose a PDF or DOCX resume first.");
+          resultState.classList.add("error");
+          return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          setBusy(false, "Resume files must be 10 MB or smaller.");
+          resultState.classList.add("error");
+          return;
+        }
+        const jobDescription = jobDescriptionInput.value.trim();
+        if (jobDescription.length < 30) {
+          setBusy(false, "Enter a job description with at least 30 characters for Gemini matching.");
+          resultState.classList.add("error");
+          return;
+        }
+
+        setBusy(true, "Sending the resume and job description to Gemini for an AI-assisted match...");
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("job_description", jobDescription);
+        formData.append("privacy_acknowledged", "true");
+        formData.append("gemini_consent", "true");
+        try {
+          const response = await fetch("/api/v1/resumes/match/gemini", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await response.json();
+          if (response.status === 401) {
+            window.location.reload();
+            return;
+          }
+          if (!response.ok) {
+            throw new Error(formatApiError(data.detail) || `Request failed (${response.status}).`);
+          }
+          renderGeminiMatch(data);
+        } catch (error) {
+          resultState.hidden = false;
+          resultState.classList.add("error");
+          resultState.textContent = `Could not complete Gemini matching: ${error instanceof Error ? error.message : "Please try again."}`;
+        } finally {
+          analyzeButton.disabled = false;
+          matchButton.disabled = false;
+          geminiMatchButton.disabled = false;
+          prepareDraftButton.disabled = false;
+        }
+      }
+
       analyzeButton.addEventListener("click", () => submit("analyze"));
       matchButton.addEventListener("click", () => submit("match"));
+      geminiMatchButton.addEventListener("click", submitGeminiMatch);
       prepareDraftButton.addEventListener("click", () => submit("draft"));
       document.getElementById("export-draft").addEventListener("click", () => window.print());
       refreshSession();

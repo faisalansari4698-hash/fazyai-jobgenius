@@ -59,6 +59,26 @@ The estimated compatibility indicator is not an employer's proprietary ATS
 score. Matching currently compares a built-in list of recognized IT skills and
 does not make hiring recommendations.
 
+### Optional Gemini-assisted job-description matching
+
+The authenticated `POST /api/v1/resumes/match/gemini` endpoint compares an
+uploaded resume with a user-pasted job description using Google Gemini, then
+returns the existing rule-based skill comparison alongside the AI assessment.
+The user must separately consent for each Gemini request. Extracted resume text
+and the job description are sent to Google; JobGenius does not intentionally
+store either text or the Gemini result. Gemini output is untrusted and is
+validated before being returned. It is an estimate, not an ATS score or hiring
+decision.
+
+Set `GEMINI_API_KEY` as a private server environment variable and never expose
+it in the browser or commit it. The default model is
+`gemini-4-hydrogen`; configure `GEMINI_MODEL` only to a model available to the
+AI Studio project. The endpoint is limited to five requests per user per hour
+per server process. Gemini free-tier quotas and data-use terms can change, and
+free-tier requests may be used to improve Google's products; see the Gemini
+terms before enabling the feature. Without server configuration, this endpoint
+returns service unavailable and ordinary rule-based matching remains usable.
+
 ## Accounts and privacy
 
 The prototype has open email/password registration. New passwords may contain
@@ -156,10 +176,12 @@ started manually. No account credentials or secrets belong in source control.
 
 ## Important status
 
-Resume analysis and matching use limited heuristics; there is no Gemini or
-other LLM integration. The editable draft is extracted source text with
-matching guidance, not an AI rewrite. PDF export uses the browser's print/save
-dialog. Authentication and account storage are implemented for the preview,
-but there is no email verification or password reset. The optional R2
-endpoints are not used by the current resume workflow, and no Android APK has
-been built.
+Resume analysis and ordinary job-description matching use limited heuristics.
+Optional Gemini-assisted matching is available when the operator configures a
+Gemini API key; it only matches an uploaded resume to a job description pasted
+by the user and does not provide live job listings. The editable draft is
+extracted source text with matching guidance, not an AI rewrite. PDF export
+uses the browser's print/save dialog. Authentication and account storage are
+implemented for the preview, but there is no email verification or password
+reset. The optional R2 endpoints are not used by the current resume workflow,
+and no Android APK has been built.

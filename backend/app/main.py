@@ -1,3 +1,4 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -46,6 +47,7 @@ from app.resume_analysis import (
     match_resume_to_job,
     prepare_resume_draft,
 )
+from app.gemini_matching import GeminiMatchingError, assess_resume_for_job
 from app.resume_parser import ResumeParseError, extract_resume_text
 from app.storage import create_upload_url, create_download_url
 
@@ -89,6 +91,7 @@ class UploadBodyLimitMiddleware:
         upload_paths = {
             "/api/v1/resumes/analyze",
             "/api/v1/resumes/match",
+            "/api/v1/resumes/match/gemini",
             "/api/v1/resumes/draft",
         }
         if (
@@ -865,6 +868,46 @@ async def match_uploaded_resume(
         raise HTTPException(status_code=400, detail="Confirm the privacy notice.")
     resume_text = await _read_resume(file)
     return match_resume_to_job(resume_text, job_description)
+
+
+@app.post("/api/v1/resumes/match/gemini")
+async def gemini_match_uploaded_resume(
+    job_description: str = Form(min_length=30, max_length=20_000),
+    file: UploadFile = File(...),
+    privacy_acknowledged: bool = Form(...),
+    gemini_consent: bool = Form(...),
+    user: User = Depends(get_current_user),
+    _: None = Depends(require_same_origin),
+):
+    if not privacy_acknowledged:
+        raise HTTPException(status_code=400, detail="Confirm the privacy notice.")
+    if not gemini_consent:
+        raise HTTPException(
+            status_code=400,
+            detail="Consent to send resume text and the job description to Google Gemini.",
+        )
+    resume_text = await _read_resume(file)
+    local_match = match_resume_to_job(resume_text, job_description)
+    try:
+        assessment = await asyncio.to_thread(
+            assess_resume_for_job,
+            user_id=user.id,
+            resume_text=resume_text,
+            job_description=job_description,
+        )
+    except GeminiMatchingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    return {
+        "analysis_mode": "gemini_assisted",
+        "estimated_ai_match": assessment,
+        "rule_based_match": local_match,
+        "disclaimer": (
+            "Gemini's score is an estimate based on the submitted resume and job "
+            "description. It is not an employer's ATS score, hiring probability, "
+            "or hiring decision. Verify every suggestion and claim."
+        ),
+    }
 
 
 @app.post("/api/v1/resumes/draft")
