@@ -14,6 +14,8 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
     clear_session_cookie,
     get_current_admin,
     get_current_user,
@@ -152,7 +154,10 @@ app.add_middleware(UploadBodyLimitMiddleware, max_bytes=MAX_UPLOAD_REQUEST_BYTES
 
 class RegisterRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(
+        min_length=PASSWORD_MIN_LENGTH,
+        max_length=PASSWORD_MAX_LENGTH,
+    )
     privacy_acknowledged: bool
     referral_code: str | None = Field(default=None, min_length=4, max_length=20)
 

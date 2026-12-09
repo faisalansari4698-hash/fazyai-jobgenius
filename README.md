@@ -61,12 +61,15 @@ does not make hiring recommendations.
 
 ## Accounts and privacy
 
-The prototype has open email/password registration with a 12-character
-minimum, salted PBKDF2 password hashes, eight-hour signed HTTP-only session
-cookies, same-origin checks, and a basic in-process authentication-attempt
-limit. Accounts can be deleted from the workspace. There is no email
-verification or password-reset flow yet. The limit is per server process and
-is not a substitute for a production abuse-prevention service.
+The prototype has open email/password registration. New passwords may contain
+any characters and must be 6 to 15 characters long; no exact length or
+character mix is required. Passwords are stored as salted PBKDF2 hashes.
+Existing accounts with longer passwords can still sign in. Sessions use
+eight-hour signed HTTP-only cookies, with same-origin checks and a basic
+in-process authentication-attempt limit. Accounts can be deleted from the
+workspace. There is no email verification or password-reset flow yet. The
+limit is per server process and is not a substitute for a production
+abuse-prevention service.
 
 Resume uploads require a separate consent checkbox and are processed in memory;
 the application does not intentionally save resume files or job descriptions.

@@ -421,6 +421,10 @@
         <input id="email" class="text-input" type="email" maxlength="254" autocomplete="email" required>
         <label class="field-label" for="password">Password</label>
         <input id="password" class="text-input" type="password" maxlength="128" autocomplete="current-password" required>
+        <p id="password-guidance" class="privacy-note" hidden>
+          New passwords must be 6 to 15 characters. Any characters are
+          accepted; no exact length or character mix is required.
+        </p>
         <label id="registration-consent" class="check-row" hidden>
           <input id="privacy-acknowledged" type="checkbox">
           <span>I have read the <a href="/privacy.html" target="_blank" rel="noopener">data handling notice</a> and consent to creating an account. My email and a password hash will be stored in the app database.</span>
@@ -611,11 +615,15 @@
         const registering = mode === "register";
         authSubmit.textContent = registering ? "Create account" : "Sign in";
         passwordInput.autocomplete = registering ? "new-password" : "current-password";
+        passwordInput.minLength = registering ? 6 : 1;
+        passwordInput.maxLength = registering ? 15 : 128;
+        document.getElementById("password-guidance").hidden = !registering;
         registrationConsent.hidden = !registering;
         loginTab.setAttribute("aria-pressed", String(!registering));
         registerTab.setAttribute("aria-pressed", String(registering));
         authMessage.textContent = "";
       }
+      setAuthMode(authMode);
 
       function showWorkspace(email, role = "user") {
         authCard.hidden = true;
@@ -1030,6 +1038,11 @@
         const password = passwordInput.value;
         if (!email || !password) {
           authMessage.textContent = "Enter your email and password.";
+          return;
+        }
+        const passwordLength = Array.from(password).length;
+        if (authMode === "register" && (passwordLength < 6 || passwordLength > 15)) {
+          authMessage.textContent = "New passwords must be 6 to 15 characters.";
           return;
         }
         if (authMode === "register" && !privacyAcknowledged.checked) {
