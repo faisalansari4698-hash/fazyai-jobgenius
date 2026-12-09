@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 from app import auth, main
 
+TEST_PASSWORD = "safePass7!"
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -18,7 +20,7 @@ def client(tmp_path, monkeypatch):
             "/api/v1/auth/register",
             json={
                 "email": "lifecycle@example.com",
-                "password": "a-unique-test-password",
+                "password": TEST_PASSWORD,
                 "privacy_acknowledged": True,
             },
         )
@@ -33,7 +35,7 @@ def test_account_can_login_logout_and_be_deleted(client):
         "/api/v1/auth/login",
         json={
             "email": "lifecycle@example.com",
-            "password": "a-unique-test-password",
+            "password": TEST_PASSWORD,
         },
     )
 
@@ -49,7 +51,7 @@ def test_account_can_login_logout_and_be_deleted(client):
         "/api/v1/auth/login",
         json={
             "email": "lifecycle@example.com",
-            "password": "a-unique-test-password",
+            "password": TEST_PASSWORD,
         },
     )
     assert login.status_code == 200
@@ -62,9 +64,35 @@ def test_account_can_login_logout_and_be_deleted(client):
         "/api/v1/auth/login",
         json={
             "email": "lifecycle@example.com",
-            "password": "a-unique-test-password",
+            "password": TEST_PASSWORD,
         },
     ).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("password", "expected_status"),
+    [
+        ("abcde", 422),
+        ("abcdef", 200),
+        ("abcdefghijklmno", 200),
+        ("abcdefghijklmnop", 422),
+    ],
+)
+def test_registration_accepts_passwords_from_six_through_fifteen_characters(
+    client,
+    password,
+    expected_status,
+):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"length-{len(password)}-{expected_status}@example.com",
+            "password": password,
+            "privacy_acknowledged": True,
+        },
+    )
+
+    assert response.status_code == expected_status
 
 
 def test_authentication_attempts_are_limited(client):

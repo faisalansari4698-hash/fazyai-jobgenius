@@ -14,7 +14,7 @@ def client(tmp_path, monkeypatch):
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "a-unique-test-password",
+                "password": "safePass7!",
                 "privacy_acknowledged": True,
             },
         )

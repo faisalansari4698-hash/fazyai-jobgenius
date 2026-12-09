@@ -16,6 +16,8 @@ from app.db import User, get_user_by_id
 SESSION_COOKIE = "jobgenius_session"
 SESSION_MAX_AGE_SECONDS = 8 * 60 * 60
 PASSWORD_ITERATIONS = 600_000
+PASSWORD_MIN_LENGTH = 6
+PASSWORD_MAX_LENGTH = 15
 _EMAIL_PATTERN = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+$")
 _attempts: dict[str, list[float]] = {}
 
@@ -37,10 +39,14 @@ def validate_email(email: str) -> str:
 
 
 def hash_password(password: str) -> str:
-    if len(password) < 12:
-        raise ValueError("Password must contain at least 12 characters.")
-    if len(password) > 128:
-        raise ValueError("Password must contain no more than 128 characters.")
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise ValueError(
+            f"Password must contain at least {PASSWORD_MIN_LENGTH} characters."
+        )
+    if len(password) > PASSWORD_MAX_LENGTH:
+        raise ValueError(
+            f"Password must contain no more than {PASSWORD_MAX_LENGTH} characters."
+        )
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS
